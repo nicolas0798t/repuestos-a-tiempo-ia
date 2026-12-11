@@ -1,0 +1,21 @@
+﻿@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --ink: #161D26;
+  --ink-2: #1B2430;
+  --bg: #F4F6F9;
+}
+html, body, #root { height: 100%; }
+body { font-family: 'Plus Jakarta Sans', Inter, system-ui, -apple-system, sans-serif; background: var(--bg); color: #0f172a; }
+* { scrollbar-width: thin; scrollbar-color: #cbd5e1 transparent; }
+.tabular-nums { font-variant-numeric: tabular-nums; }
+.card-surface { @apply bg-white rounded-2xl border border-slate-100; box-shadow: 0 2px 10px rgba(0,0,0,0.03); }
+.pill { @apply inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap; }
+.btn-primary-role { @apply inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold text-white transition-all shadow-sm disabled:opacity-50; }
+.btn-secondary-soft { @apply inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 transition-all; }
+.input-soft { @apply w-full border border-slate-200 rounded-xl px-3 py-2.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500; }
+.label-soft { @apply block text-xs font-medium text-slate-500 mb-1; }
+.th-soft { @apply px-4 py-3 text-left text-[11px] font-semibold text-slate-500 uppercase tracking-wider; }
+.td-soft { @apply px-4 py-3 text-sm text-slate-700 border-t border-slate-100 align-middle; }

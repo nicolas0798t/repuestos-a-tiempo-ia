@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reporte de rendimiento — Repuestos a Tiempo IA</title>
+<style>
+:root{--ink:#161D26;--green:#84BD00;--teal:#00855A;--bg:#F4F6F9;--line:#E2E8F0}
+*{box-sizing:border-box} body{margin:0;font-family:'Segoe UI',system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+.wrap{max-width:1080px;margin:0 auto;padding:28px 20px 60px}
+header{background:var(--ink);color:#fff;border-radius:18px;padding:26px 28px}
+header h1{margin:0 0 6px;font-size:26px} header p{margin:0;color:#B9C4D0}
+.badge{display:inline-block;background:var(--green);color:#10200A;font-weight:700;font-size:12px;padding:4px 10px;border-radius:999px;margin-bottom:12px}
+section{background:#fff;border:1px solid var(--line);border-radius:16px;padding:22px 24px;margin-top:18px}
+h2{margin:0 0 4px;font-size:20px} h3{margin:18px 0 8px;font-size:15px}
+.sub{color:#64748B;font-size:13px;margin:0 0 14px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{text-align:left;color:#64748B;font-weight:600;border-bottom:2px solid var(--line);padding:8px 10px}
+td{border-bottom:1px solid #EEF2F7;padding:8px 10px;font-variant-numeric:tabular-nums}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
+.kpi{background:#F8FAFC;border:1px solid var(--line);border-radius:14px;padding:14px}
+.kpi b{font-size:22px;display:block} .kpi span{color:#64748B;font-size:12px}
+ol.steps{counter-reset:st;list-style:none;padding:0;margin:0}
+ol.steps li{position:relative;padding:10px 0 10px 52px;border-bottom:1px dashed var(--line)}
+ol.steps li:last-child{border-bottom:none}
+ol.steps li::before{counter-increment:st;content:counter(st);position:absolute;left:0;top:8px;width:36px;height:36px;border-radius:50%;background:var(--teal);color:#fff;font-weight:700;display:flex;align-items:center;justify-content:center}
+ol.steps b{display:block} ol.steps p{margin:3px 0 0;color:#475569;font-size:13px}
+code{background:#EFF6EC;padding:1px 6px;border-radius:6px;font-size:12px}
+.brow{display:grid;grid-template-columns:190px 1fr 92px;gap:10px;align-items:center;margin:7px 0;font-size:13px}
+.btrack{background:#EEF2F7;border-radius:8px;height:18px;overflow:hidden;display:block}
+.bfill{display:block;height:100%;background:linear-gradient(90deg,var(--teal),var(--green))}
+.bval{font-variant-numeric:tabular-nums;font-weight:600}
+.note{background:#FFFBEB;border:1px solid #FDE68A;border-radius:12px;padding:12px 14px;font-size:13px}
+.ok{background:#ECFDF5;border-color:#A7F3D0}
+footer{color:#94A3B8;font-size:12px;text-align:center;margin-top:20px}
+</style></head><body><div class="wrap">
+<header><span class="badge">REPORTE DE RENDIMIENTO</span>
+<h1>Repuestos a Tiempo IA — Algoritmo paso a paso y prueba de rapidez</h1>
+<p>Flujo constante de solicitudes contra la API local · Generado el 2026-12-11 15:23 · Datos: Excel del reto (100 materiales, 5.400 filas históricas) procesados por el motor actual.</p></header>
+
+<section><h2>Resumen ejecutivo</h2><p class="sub">Qué tarda y dónde está el cuello de botella, medido sobre la máquina local.</p>
+<div class="kpis">
+<div class="kpi"><b>~2.5 s</b><span>Carga fría completa (parseo del Excel + cálculo de base). Solo ocurre al arrancar o al subir/recargar el Excel.</span></div>
+<div class="kpi"><b>194 ms</b><span>Ciclo completo de una página (9 peticiones del dashboard), secuencial en localhost.</span></div>
+<div class="kpi"><b>46 req/s</b><span>Secuencial sostenido (una página tras otra, 72 peticiones en 1.55 s).</span></div>
+<div class="kpi"><b>62–69 req/s</b><span>Techo de throughput con 5–20 hilos concurrentes: más concurrencia NO acelera, solo encola (servidor de un solo hilo).</span></div>
+<div class="kpi"><b>~11 ms</b><span>Costo CPU de recalcular todo el motor (`getComputed`) por petición analítica, sin caché.</span></div>
+<div class="kpi"><b>37.6 ms</b><span>Endpoint más lento: <code>/api/dashboard</code> (recalcula el motor dos veces por diseño actual).</span></div>
+</div>
+<div class="note" style="margin-top:14px"><b>Conclusión:</b> para una demo con 1–3 usuarios simultáneos el rendimiento es holgado (página completa en ~0.2 s). El techo aparece con concurrencia alta porque Node procesa en un solo hilo y cada petición analítica <b>recalcula todo el motor desde cero</b>. La mejora de mayor impacto sería cachear `getComputed()` con invalidación al mutar datos (ver sección de oportunidades).</div>
+</section>
+
+<section><h2>Algoritmo actual — paso a paso</h2><p class="sub">El orden real de ejecución en `backend/engine/store.js` y módulos del motor. Hay dos momentos: <b>carga</b> (una vez por Excel) y <b>consulta</b> (en cada petición).</p>
+<h3>FASE A — Arranque e ingesta (~2.5 s, una sola vez)</h3>
+<ol class="steps">
+<li><b>Arranque del servidor</b><p><code>initDb()</code> crea/migra las tablas SQLite (OCs, reservas, recepciones, conteos, solicitudes, audit log), el servidor escucha en :4000 y llama <code>tryLoadDefault()</code>.</p></li>
+<li><b>Localizar el Excel</b><p><code>findDefaultExcel(data/)</code> prefiere el archivo <code>*bodegas*2.xlsx</code>, luego <code>*bodegas*</code>, o el primero del directorio.</p></li>
+<li><b>Leer y normalizar el workbook (~2.6 s en frío)</b><p><code>loadWorkbook</code> lee las 7 hojas, mapea nombres de hoja/columna por similitud difusa (sinónimos ERP + distancia de edición), aplica casts por hoja (fechas ISO, números COP, Sí/No, Nuevo/Existente) y calcula métricas de calidad (filas, nulos, meses, unidades, claves duplicadas <code>mes+id_material</code>).</p></li>
+<li><b>Construir la base por material (`buildBase`, 100 materiales)</b><p>Une <code>Catalogo</code> + <code>Parametros</code> por <code>id_material</code>; agrupa el histórico por material ordenado por mes; agrega demanda/consumo/faltantes/entradas de 60 meses y frecuencia de demanda; suma órdenes abiertas desde <code>Compras</code>; calcula demora de catálogo + retraso promedio real del proveedor = <b>demora efectiva</b>; calcula el <b>RCA</b> según clase y tipo de código (fórmulas del instructivo).</p></li>
+<li><b>Pronóstico por material (sobre demanda, no consumo)</b><p>Clasifica la serie con ADI/CV² (suave, intermitente, errática, errática-intermitente) y elige <b>SBA</b>, <b>TSB</b> (obsolescencia si p&lt;0.08) o promedio suave. Produce pronóstico mensual y a 12 meses.</p></li>
+<li><b>Riesgo de quiebre por bootstrap (solo A/B/C)</b><p>Bootstrap de Willemain: 1.500 simulaciones de la demanda durante el lead time efectivo (Markov cero/no-cero + jitter). De ahí salen los percentiles, el <b>ROP_IA</b> (p90) y la <b>probabilidad de quiebre</b> frente a la posición inicial.</p></li>
+<li><b>Backtest sin fuga por material</b><p>Entrena con dic-2021..nov-2025 y prueba dic-2025..nov-2026: compara el promedio de 12 meses (referencia) contra SBA/TSB elegido solo con train. Calcula MAE y WAPE por material (n/a si la demanda de prueba es cero).</p></li>
+<li><b>Sembrar órdenes de compra del Excel</b><p>Inserta/reemplaza en SQLite las OC de la hoja <code>Compras</code> (fuente «excel»; las OC creadas en la app, fuente «runtime», se conservan).</p></li>
+</ol>
+<h3>FASE B — Cada consulta analítica (se recalcula todo, sin caché)</h3>
+<ol class="steps" start="9">
+<li><b>Inventario en vivo</b><p>Reconstruye el stock desde la base del Excel aplicando en orden cronológico: recepciones (+) y consumos por despacho/cierre (−), con los conteos cíclicos fijando el valor absoluto en su fecha. Calcula <code>reservado_OT</code> (solo reservas activas) y pendientes = Σ OC abiertas en BD.</p></li>
+<li><b>Parámetros vigentes PP/SM</b><p>PP = máx(1, techo(lead time de catálogo × RCA / 360)); SM = máx(PP, techo(RCA × horizonte)), con el horizonte del simulador o el de <code>Parametros</code> por material. Posición del ejercicio = físico + abiertas; posición neta = esa posición − reservado.</p></li>
+<li><b>Criticidad U/D/P/S</b><p>Normaliza utilidad, demora efectiva, precio (log) y riesgo de stock entre los 100 materiales; combina con los pesos configurables (normalizados en el servidor), asigna nivel 1–4 y rankings.</p></li>
+<li><b>Correlación de Pearson</b><p>Matriz 12×12 entre utilidad, demoras, precio, stock, posición, compras, consumo, faltantes, instalados y score; extrae los 12 pares |r| mayores con interpretación.</p></li>
+<li><b>Recomendaciones</b><p>A/B/C: si posición ≤ PP, sugerir SM − posición (acción URGENTE si posición ≤ 0). D/E: déficit contra planes pendientes (próximo plan, fecha y compras asociadas). Bandera de validación técnica para A/B sin demanda. Orden: A/B/C por score (desempate B&gt;A&gt;C), D/E por fecha de plan.</p></li>
+<li><b>Optimización de presupuesto</b><p>Mochila 0–1 exacta (programación dinámica) que maximiza Σ(score × P(quiebre)) sujeta al presupuesto en M COP.</p></li>
+<li><b>KPIs y respuesta</b><p>Valor de inventario (Σ stock × costo), críticos, bajo PP, OTIF y retraso promedio desde <code>Compras</code>, etc. El frontend pide 9 endpoints en paralelo por página; varios de ellos ejecutan los pasos 9–14 completos.</p></li>
+</ol>
+</section>
+
+<section><h2>Desglose interno por etapa (sin HTTP)</h2><p class="sub">Medido en proceso con `scripts/perf-benchmark.mjs` (`npm run perf`).</p>
+<div class="brow"><span class="blab">1. loadWorkbook (parseo Excel)</span><span class="btrack"><span class="bfill" style="width:100.0%"></span></span><span class="bval">2616 ms</span></div>
+<div class="brow"><span class="blab">2. Carga total tryLoadDefault</span><span class="btrack"><span class="bfill" style="width:94.8%"></span></span><span class="bval">2480 ms</span></div>
+<div class="brow"><span class="blab">3. getComputed() 1ª vez</span><span class="btrack"><span class="bfill" style="width:1.2%"></span></span><span class="bval">31 ms</span></div>
+<div class="brow"><span class="blab">4. getComputed() promedio</span><span class="btrack"><span class="bfill" style="width:1.2%"></span></span><span class="bval">11 ms</span></div>
+<div class="brow"><span class="blab">5. getComputed() simulador</span><span class="btrack"><span class="bfill" style="width:1.2%"></span></span><span class="bval">11 ms</span></div>
+<div class="brow"><span class="blab">6. Solo correlación 12×12</span><span class="btrack"><span class="bfill" style="width:1.2%"></span></span><span class="bval">3 ms</span></div>
+<div class="brow"><span class="blab">7. Solo mochila</span><span class="btrack"><span class="bfill" style="width:1.2%"></span></span><span class="bval">2 ms</span></div>
+<div class="brow"><span class="blab">8. getDashboardExtras promedio</span><span class="btrack"><span class="bfill" style="width:1.2%"></span></span><span class="bval">31 ms</span></div>
+<div class="brow"><span class="blab">9. getPlansView promedio</span><span class="btrack"><span class="bfill" style="width:1.2%"></span></span><span class="bval">13 ms</span></div>
+
+<table><thead><tr><th>Etapa</th><th>Tiempo</th><th>Nota</th></tr></thead><tbody><tr><td>loadWorkbook</td><td>~2.6 s</td><td>Dominado por leer/conversión del .xlsx (5.400 filas históricas) y el mapeo difuso de columnas. Solo al cargar.</td></tr>
+<tr><td>tryLoadDefault (carga completa)</td><td>~2.5 s</td><td>Incluye lo anterior + bootstrap/backtest de los 100 materiales + seed de OCs. El cálculo analítico en sí es menor que el parseo.</td></tr>
+<tr><td>getComputed() por consulta</td><td>~11 ms</td><td>Todo el motor por petición: inventario vivo + PP/SM + criticidad + correlación (~3 ms) + recomendaciones + mochila (~2 ms) + KPIs.</td></tr>
+<tr><td>/api/dashboard (interno)</td><td>~31 ms</td><td>El más caro: internamente llama getComputed() y además getPlansView(), que vuelve a ejecutar getComputed().</td></tr>
+</tbody></table>
+<p class="sub" style="margin-top:10px">Payloads de respuesta: materials(sim) ≈ 186 KB · purchase-orders ≈ 188 KB · plans ≈ 107 KB · recommendations ≈ 100 KB · backtest ≈ 20 KB · dashboard ≈ 3 KB. Los dos payloads grandes viajan en cada ciclo de página.</p>
+</section>
+
+<section><h2>Flujo constante de solicitudes (prueba de carga HTTP)</h2>
+<p class="sub">Cada “ciclo de página” replica exactamente lo que pide el frontend al cargar una vista: kpis, materials, dashboard, purchase-orders, plans, reservations, recommendations, correlation y backtest (9 peticiones). Servidor local, un proceso Node.</p>
+<h3>Secuencial — 8 ciclos completos (72 peticiones)</h3>
+<div class="brow"><span class="blab">dashboard</span><span class="btrack"><span class="bfill" style="width:100.0%"></span></span><span class="bval">38 ms</span></div>
+<div class="brow"><span class="blab">recommendations</span><span class="btrack"><span class="bfill" style="width:60.5%"></span></span><span class="bval">23 ms</span></div>
+<div class="brow"><span class="blab">materials</span><span class="btrack"><span class="bfill" style="width:52.6%"></span></span><span class="bval">20 ms</span></div>
+<div class="brow"><span class="blab">backtest</span><span class="btrack"><span class="bfill" style="width:52.6%"></span></span><span class="bval">20 ms</span></div>
+<div class="brow"><span class="blab">kpis</span><span class="btrack"><span class="bfill" style="width:50.0%"></span></span><span class="bval">19 ms</span></div>
+<div class="brow"><span class="blab">purchase-orders</span><span class="btrack"><span class="bfill" style="width:50.0%"></span></span><span class="bval">19 ms</span></div>
+<div class="brow"><span class="blab">correlation</span><span class="btrack"><span class="bfill" style="width:50.0%"></span></span><span class="bval">19 ms</span></div>
+<div class="brow"><span class="blab">plans</span><span class="btrack"><span class="bfill" style="width:47.4%"></span></span><span class="bval">18 ms</span></div>
+<div class="brow"><span class="blab">reservations</span><span class="btrack"><span class="bfill" style="width:47.4%"></span></span><span class="bval">18 ms</span></div>
+
+<table><thead><tr><th>Endpoint</th><th>Promedio ms</th><th>p95 ms</th><th>Máx ms</th><th>Payload</th></tr></thead><tbody><tr><td>kpis(sim)</td><td>19.0</td><td>38.0</td><td>38.0</td><td>0 KB</td></tr>
+<tr><td>materials(sim)</td><td>19.9</td><td>23.1</td><td>23.1</td><td>186 KB</td></tr>
+<tr><td>dashboard</td><td>37.6</td><td>44.9</td><td>44.9</td><td>3 KB</td></tr>
+<tr><td>purchase-orders</td><td>19.4</td><td>22.6</td><td>22.6</td><td>188 KB</td></tr>
+<tr><td>plans</td><td>18.4</td><td>22.9</td><td>22.9</td><td>107 KB</td></tr>
+<tr><td>reservations</td><td>17.8</td><td>30.9</td><td>30.9</td><td>0 KB</td></tr>
+<tr><td>recommendations(sim)</td><td>23.2</td><td>40.7</td><td>40.7</td><td>100 KB</td></tr>
+<tr><td>correlation</td><td>18.5</td><td>35.1</td><td>35.1</td><td>4 KB</td></tr>
+<tr><td>backtest</td><td>19.9</td><td>36.7</td><td>36.7</td><td>20 KB</td></tr>
+</tbody></table>
+<p>Ciclo de página completo: <b>promedio 194 ms</b> · 72 peticiones en 1.55 s → <b>46.4 req/s</b> secuencial.</p>
+<h3>Concurrencia — 90 peticiones por nivel (mezcla de página)</h3>
+<table><thead><tr><th>Nivel</th><th>Throughput</th><th>Latencia prom.</th><th>p95</th><th>Máx.</th></tr></thead><tbody><tr><td>5 hilos</td><td>62.1</td><td>78.6</td><td>105.5</td><td>113.9</td></tr>
+<tr><td>10 hilos</td><td>64.0</td><td>148.9</td><td>189.5</td><td>225.9</td></tr>
+<tr><td>20 hilos</td><td>69.1</td><td>258.2</td><td>303.0</td><td>306.5</td></tr>
+</tbody></table>
+<div class="note ok"><b>Lectura:</b> el throughput se estanca en ~62–69 req/s entre 5 y 20 hilos mientras la latencia p95 sube de 106 ms a 303 ms. Es la firma clásica de un proceso de <b>un solo hilo saturado de CPU</b>: las peticiones no se procesan en paralelo, se encolan. Para 1–3 usuarios de demo (cada uno genera 9 peticiones por vista y luego lee), el sistema responde en ~0.2 s por página; el problema aparecería con decenas de usuarios simultáneos haciendo clic sin parar.</div>
+</section>
+
+<section><h2>Simulación en vivo — pila de ejecución de solicitudes</h2><p class="sub">Flujo estilo pila con tres estados: <b>APROBADO</b> (holgado en inventario y sin riesgo), <b>ALERTA</b> y <b>CRÍTICO</b>. Espera 5 segundos, muestra cada solicitud en grande, la recalcula/valida paso a paso y la separa en la pila correspondiente. La decisión por solicitud es local O(1) (sin llamadas al servidor por solicitud) para priorizar la velocidad del algoritmo. Abrir en grande: <a href="simulacion-flujo.html" target="_blank" style="color:#00855A;font-weight:700">simulacion-flujo.html</a></p>
+<iframe src="simulacion-flujo.html" title="Simulación de pila de ejecución" style="width:100%;height:820px;border:1px solid #E2E8F0;border-radius:14px;background:#F4F6F9"></iframe>
+</section>
+
+<section><h2>Proceso de clasificación (paso a paso)</h2><p class="sub">Cómo un material pasa del Excel a quedar clasificado, parametrizado, puntuado y ubicado en la cola de prioridad. La clase oficial <b>nunca</b> se recalcula: viene de <code>Catalogo</code>.</p>
+<ol class="steps">
+<li><b>Clasificación oficial de negocio (inalterable)</b><p>Se lee <code>clase</code> de <code>Catalogo</code>: <b>A</b> disponibilidad operativa, <b>B</b> seguridad de procesos, <b>C</b> alta rotación, <b>D</b> mantenimiento programado, <b>E</b> parada de planta. 20 A · 20 B · 30 C · 15 D · 15 E. Ninguna regla posterior cambia esta clase; las etiquetas analíticas (bajo PP, riesgo de quiebre…) son separadas.</p></li>
+<li><b>Tipo de código y consumo de referencia</b><p>Existente (90, con 60 meses de historia) o Nuevo (10, alta 01-dic-2026, <code>consumo_3_anios = 0</code> = <i>no observado</i>, nunca demanda cero). Se toma <code>consumo_3_anios</code>, <code>cantidad_instalada</code> y <code>tiempo_entrega_dias</code> de <code>Parametros</code> (con respaldo en <code>Catalogo</code>).</p></li>
+<li><b>RCA — rata de consumo anual (solo define el ritmo; no clasifica)</b><p>Nuevo A/B/C → instalados × 10 %. Existente A/B → máx(consumo 3a ÷ 3, instalados × 20 %). Existente C → consumo 3a ÷ 3 si es positivo; si es cero, instalados × 20 %.</p></li>
+<li><b>PP y SM vigentes (solo A/B/C)</b><p>PP teórico = lead time × RCA ÷ 360 → PP operativo = máx(1, techo). SM vigente = máx(PP, techo(RCA × horizonte)); horizonte por material según <code>Parametros</code> (78 × 1 año, 22 × 2 años) o el elegido en el simulador. Para D/E: PP = SM = 0 («no aplica»), su «parámetro» es el plan.</p></li>
+<li><b>Posición y gatillo de reposición</b><p>Posición del ejercicio = stock físico + OC abiertas. Si posición ≤ PP → sugerir máx(0, SM − posición) y acción <i>Reordenar</i> (o <i>Compra urgente</i> si la posición ≤ 0). En paralelo se calcula la posición neta operativa (que descuenta reservas OT) para bodega.</p></li>
+<li><b>Bandera de seguridad A/B</b><p>Si un A o B tiene demanda cero en 60 meses (11 casos: 5 existentes + 6 nuevos), el material se marca <code>requiere_validacion_tecnica</code>: <b>no se elimina ni se degrada</b>; el motivo exige validación técnica humana.</p></li>
+<li><b>Score de criticidad 0–100 (priorización, no clasificación)</b><p><code>Score = 0.35·U + 0.25·D + 0.20·P + 0.20·S</code> (pesos ajustables en el simulador y renormalizados en el servidor). U = base por clase (B&gt;A&gt;E&gt;D&gt;C + flags críticos) con frecuencia e instalados; D = demora efectiva normalizada; P = precio en escala log; S = riesgo (faltantes + déficit + P(quiebre)). Niveles: <b>1</b> ≥60 crítico extremo · <b>2</b> ≥48 alto · <b>3</b> ≥36 medio · <b>4</b> &lt;36 bajo.</p></li>
+<li><b>Ubicación en la pila (cola de prioridad)</b><p>Primero los A/B/C ordenados por score descendente; en empate de score manda la clase: <b>B &gt; A &gt; C</b>. Después los D/E ordenados por <b>fecha del próximo plan pendiente</b> (sin compra automática: su recomendación es contextual según plan, fecha, cantidad, disponible y compras asociadas vía <code>id_plan</code>).</p></li>
+<li><b>Etiquetas analíticas visibles</b><p>Cada material conserva además: serie (suave/intermitente/errática), pronóstico SBA/TSB, ROP_IA y P(quiebre) del bootstrap, nivel de criticidad 1–4, estado derivado (bajo mínimo / sobre máximo / óptimo / planificado) y bandera de validación técnica. Ninguna etiqueta sobreescribe la clase oficial.</p></li>
+</ol>
+<h3>Ejemplo numérico (MAT-001, clase A existente)</h3>
+<p style="font-size:13px">Instalados 50, consumo 3a = 0 → RCA = máx(0/3, 50×20 %) = <b>10</b>. Lead time 41 d → PP teórico = 41×10÷360 = 1.14 → PP operativo = <b>2</b>. Horizonte 1 año → SM = máx(2, techo(10×1)) = <b>10</b>. Stock 10 + abiertas 0 → posición 10 &gt; PP 2 → <b>sin acción</b> (score 39.1, nivel 3). Al reservar 9 uds, la posición neta operativa cae a 1 ≤ PP 2 → se genera la alerta BAJO_PP y su score sube (déficit de cobertura): así se ve el flujo siguiente.</p>
+</section>
+
+<section><h2>Flujo de solicitudes de inventario → recálculo → alertas → reorden de la pila</h2><p class="sub">Cada solicitud que mueve cantidades dispara validación inmediata contra el snapshot anterior del material. Implementado en <code>validarInventario()</code> (<code>backend/engine/store.js</code>) con alertas persistentes en <code>inventory_alerts</code>.</p>
+<ol class="steps">
+<li><b>Solicitud que afecta inventario</b><p>Crear reserva OT (Mantenimiento o salida de Bodega), despachar, cerrar con consumo real, registrar entrada / recibir OC (Bodega o Planificador al aprobar), crear OC (afecta la posición), o conteo cíclico. Todas pasan por el mismo hook <code>revalidar(material, acción)</code> tras escribir en SQLite.</p></li>
+<li><b>Recálculo completo del motor</b><p><code>getComputed()</code> reconstruye el inventario en vivo (recepciones − consumos, conteos como valor absoluto en su fecha, reservas activas, OC abiertas), recalcula PP/SM vigentes, criticidad, correlaciones, recomendaciones y la mochila (~11 ms).</p></li>
+<li><b>Comparación contra el snapshot anterior</b><p>Cada material guarda su último estado validado (stock físico/libre, posiciones, PP/SM, score, nivel y <b>rank en la cola</b>) en <code>inventory_snapshots</code>. La validación compara el estado nuevo contra ese snapshot: solo los <b>cruces de umbral</b> generan eventos, no el estado estacionario.</p></li>
+<li><b>Generación de alertas (persistentes)</b><p><b>BAJO_PP</b> — la posición neta cruza a ≤ PP (crítica si ≤ 0). <b>SIN_STOCK_LIBRE</b> — hay físico pero todo está reservado. <b>SIN_STOCK_FISICO</b> — el físico llega a 0. <b>SOBRE_MAXIMO</b> — el físico supera el SM. <b>CRITICIDAD_ESCALA</b> — el nivel de criticidad empeora (p. ej. 3→2). <b>TOP_PRIORIDAD</b> — el material entra al Top 10 de la cola. Sin duplicados: si ya hay una alerta activa del mismo tipo y material, no se crea otra.</p></li>
+<li><b>Resolución automática y manual</b><p>Al volver a rango (la posición supera el PP, el stock se repone, el físico baja del SM…), la alerta abierta del tipo correspondiente se marca <i>resuelta</i> por el sistema con fecha. Además, Bodega puede resolver manualmente desde el panel de Alertas (queda registrado quién y cuándo). Historial completo consultable en <code>GET /api/inventory-alerts</code>.</p></li>
+<li><b>Reordenamiento de la pila</b><p>Como las recomendaciones se reordenan en cada recálculo (score con desempate B&gt;A&gt;C y D/E por fecha), el nuevo rank se guarda en el snapshot: si un material entra al Top 10 se dispara <code>TOP_PRIORIDAD</code>, y el frontend (tras el <code>bump()</code> del modal) vuelve a pedir las recomendaciones y pinta la cola ya reordenada, con el flash «N alerta(s) nueva(s) · M resuelta(s)».</p></li>
+<li><b>Visibilidad</b><p>Las alertas activas aparecen primero en el panel «Alertas e inconsistencias» de Bodega (con botón Resolver en las persistentes), suman al badge de la barra lateral (<code>alertsActivasTotal</code>) y quedan en el audit log (<code>VALIDAR_INVENTARIO</code>). El botón <b>Recalcular alertas</b> de Bodega fuerza una revalidación de los 100 materiales en cualquier momento (<code>POST /api/inventory/validate</code>). Al cargar el Excel se corre una validación inicial que siembra snapshots y alertas del estado al corte.</p></li>
+</ol>
+<div class="note ok"><b>Ejemplo ejecutado y verificado (MAT-001):</b> stock 10, PP 2, posición neta 10, score 39.07, rank 40 → <b>reserva de 9 uds</b> (OT-FLOW-1) → posición neta 1 ≤ PP 2 → alerta <b>BAJO_PP</b> generada en la misma respuesta y score recalculado (39.30, sube el déficit de cobertura) → <b>despacho</b> → físico 1 → <b>OC runtime ×20</b> → posición 21 &gt; PP → alerta <b>resuelta automáticamente</b> → <b>conteo a 0</b> → alerta <b>SIN_STOCK_FISICO</b> generada (la de stock libre no se duplica cuando el físico es cero: manda la de físico). Prueba automatizada: 14/14 verificaciones.</div>
+</section>
+
+<section><h2>Cuellos de botella detectados (orden de impacto)</h2>
+<ol>
+<li><b>Sin caché de cálculo:</b> cada GET analítico re-ejecuta el motor completo (~11 ms CPU). Una sola carga de página lo dispara 5 veces (kpis, materials, recommendations, correlation, backtest) más dashboard y plans. → <b>Caché con invalidación</b> al cambiar datos (key: versión de datos + pesos/horizonte/presupuesto) es la mejora #1: reduciría el ciclo de página a 1 cálculo + serializaciones.</li>
+<li><b><code>/api/dashboard</code> calcula dos veces:</b> llama a <code>getComputed()</code> y luego <code>getPlansView()</code> vuelve a llamarlo. → Pasar el cómputo ya hecho como parámetro.</li>
+<li><b>Payloads grandes en cada ciclo:</b> materials (186 KB con arrays de backtest por material) y purchase-orders (188 KB, incluye OCs ya recibidas que la UI no usa). → Recortar campos (quitar <code>backtest.actual[]</code> del listado; paginar/filtrar OCs abiertas) o comprimir (gzip).</li>
+<li><b>Carga fría de ~2.5 s:</b> domina el parseo del Excel (SheetJS + mapeo difuso). Solo afecta al arranque/recarga, no a la navegación. Mejora posible: cachear el resultado parseado en disco, versionado por hash del archivo.</li>
+<li><b>Un solo proceso Node:</b> techo ~65 req/s de esta mezcla. Con caché (punto 1) el techo subiría varias veces sin cambiar hardware; a más escala, réplicas del servicio tras un balanceador.</li>
+</ol>
+<p class="sub">Estas son oportunidades identificadas, <b>no</b> cambios aplicados: el reporte describe el algoritmo actual tal como está.</p>
+</section>
+
+<section><h2>Metodología y reproducibilidad</h2>
+<ul>
+<li>Interno: <code>node --experimental-sqlite scripts/perf-benchmark.mjs</code> (10 repeticiones de <code>getComputed</code>, promedios reportados).</li>
+<li>HTTP: cliente Python contra el servidor local; warmup de 9 peticiones, 8 ciclos secuenciales de página y mezclas concurrentes de 90 peticiones con 5/10/20 hilos. Sin compresión, en localhost (la latencia de red real sería mayor).</li>
+<li>Las cifras dependen del equipo local; la <b>forma</b> de las curvas (saturación de throughput, p95 creciente con concurrencia) es la conclusión robusta, no el valor absoluto.</li>
+</ul>
+</section>
+<footer>Reporte generado automáticamente desde mediciones reales · Repuestos a Tiempo IA · El prototipo trabaja con datos sintéticos.</footer>
+</div></body></html>

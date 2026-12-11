@@ -1,0 +1,17 @@
+{
+  "name": "repuestos-a-tiempo-ia",
+  "private": true,
+  "version": "1.0.0",
+  "workspaces": ["backend", "frontend"],
+  "engines": { "node": ">=22.5.0" },
+  "scripts": {
+    "dev": "concurrently -n backend,frontend -c blue,green \"npm:dev -w backend\" \"npm:dev -w frontend\"",
+    "build": "npm run build -w frontend",
+    "start": "npm run start -w backend",
+    "perf": "node --experimental-sqlite scripts/perf-benchmark.mjs",
+    "postinstall": "npm run -w backend postinstall --if-present"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}

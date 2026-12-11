@@ -1,0 +1,116 @@
+# Stack on-premise (sin nube). Uso:
+#   docker compose up -d --build
+#   docker compose --profile bi up -d   # incluye Metabase
+# Etiquetas de imagen: use IMG_TAG=<semver>-<sha> para rollback: docker compose pull && up -d con el tag anterior.
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: inventarios
+      POSTGRES_USER: inventarios
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-inventarios}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U inventarios -d inventarios"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: repuestos-backend:${IMG_TAG:-1.0.0}
+    environment:
+      DATABASE_URL: postgresql+psycopg://inventarios:${POSTGRES_PASSWORD:-inventarios}@postgres:5432/inventarios
+      DATA_DIR: /srv/backend-py/data
+      AUTH_ENABLED: ${AUTH_ENABLED:-true}
+      JWT_SECRET: ${JWT_SECRET:-cambia-esto-en-produccion}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin123}
+      PREFECT_API_URL: http://prefect-server:4200/api
+      MLFLOW_TRACKING_URI: ${MLFLOW_TRACKING_URI:-}
+      MODEL_VERSION: ${MODEL_VERSION:-1.0.0}
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data:/srv/backend-py/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  prefect-server:
+    image: prefecthq/prefect:2-latest
+    command: prefect server start --host 0.0.0.0 --port 4200
+    environment:
+      PREFECT_API_DATABASE_CONNECTION_URL: postgresql+psycopg://inventarios:${POSTGRES_PASSWORD:-inventarios}@postgres:5432/inventarios
+    ports:
+      - "4200:4200"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  prefect-agent:
+    image: repuestos-backend:${IMG_TAG:-1.0.0}
+    command: ["python", "-m", "flows.flows", "daily_validation"]
+    profiles: ["flows"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://inventarios:${POSTGRES_PASSWORD:-inventarios}@postgres:5432/inventarios
+      DATA_DIR: /srv/backend-py/data
+      PREFECT_API_URL: http://prefect-server:4200/api
+    volumes:
+      - ./data:/srv/backend-py/data
+    depends_on:
+      - prefect-server
+    restart: "no"
+
+  prometheus:
+    image: prom/prometheus:latest
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./infra/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - promdata:/prometheus
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:latest
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
+      - grafanadata:/var/lib/grafana
+    depends_on:
+      - prometheus
+    restart: unless-stopped
+
+  metabase:
+    image: metabase/metabase:latest
+    profiles: ["bi"]
+    environment:
+      MB_DB_TYPE: postgres
+      MB_DB_DBNAME: inventarios
+      MB_DB_PORT: 5432
+      MB_DB_USER: inventarios
+      MB_DB_PASS: ${POSTGRES_PASSWORD:-inventarios}
+      MB_DB_HOST: postgres
+    ports:
+      - "3001:3000"
+    volumes:
+      - metabasedata:/metabase-data
+    depends_on:
+      - postgres
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  promdata:
+  grafanadata:
+  metabasedata:

@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Simulación — Pila de ejecución de solicitudes</title>
+<style>
+:root{--ink:#161D26;--green:#84BD00;--teal:#00855A;--amber:#D97706;--red:#DC2626;--bg:#F4F6F9;--line:#E2E8F0}
+*{box-sizing:border-box} body{margin:0;font-family:'Segoe UI',system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+.wrap{max-width:1240px;margin:0 auto;padding:22px 18px 40px}
+header{background:var(--ink);color:#fff;border-radius:18px;padding:22px 26px;display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;align-items:center}
+header h1{margin:0;font-size:23px} header p{margin:4px 0 0;color:#B9C4D0;font-size:13px}
+.controls{display:flex;gap:8px;flex-wrap:wrap}
+button{border:1px solid #334155;background:#1F2B37;color:#E2E8F0;border-radius:10px;padding:9px 14px;font-weight:600;cursor:pointer;font-size:13px}
+button:hover{background:#2A3A4B} button.active{background:var(--green);color:#10200A;border-color:var(--green)}
+.stageWrap{background:#fff;border:1px solid var(--line);border-radius:18px;margin-top:16px;padding:20px;min-height:330px;display:flex;flex-direction:column;align-items:center;justify-content:center;position:relative;overflow:hidden}
+.waiting{text-align:center;color:#64748B}
+.count{font-size:110px;font-weight:800;line-height:1;color:var(--teal);font-variant-numeric:tabular-nums}
+.waiting p{font-size:16px;margin:10px 0 0}
+.reqCard{width:min(640px,94%);border:3px solid var(--ink);border-radius:20px;padding:22px 26px;background:#fff;box-shadow:0 18px 40px rgba(15,23,42,.16);text-align:center;animation:in .25s ease-out}
+@keyframes in{from{transform:translateY(-26px) scale(.96);opacity:0}to{transform:none;opacity:1}}
+.reqCard.leaving{transition:all .38s ease-in;opacity:0;transform:translateY(30px) scale(.92)}
+.reqType{font-size:12px;letter-spacing:.14em;font-weight:800;color:#64748B;text-transform:uppercase}
+.reqBig{font-size:34px;font-weight:800;margin:6px 0 2px;line-height:1.15}
+.reqSub{color:#475569;font-size:15px}
+.steps{text-align:left;margin:16px auto 0;max-width:440px;font-size:14px}
+.steps li{list-style:none;padding:5px 0;color:#94A3B8;display:flex;gap:8px;align-items:center}
+.steps ul{padding:0;margin:0}
+.steps li.on{color:var(--ink);font-weight:600}
+.steps li .dot{width:18px;height:18px;border-radius:50%;background:#E2E8F0;display:inline-flex;align-items:center;justify-content:center;font-size:11px;flex:none}
+.steps li.on .dot{background:var(--green);color:#fff}
+.steps li.bad .dot{background:var(--red);color:#fff}
+.decision{margin-top:16px;font-size:22px;font-weight:800;padding:10px 18px;border-radius:12px;display:none}
+.decision.show{display:inline-block}
+.d-aprobado{background:#ECFDF5;color:#065F46;border:2px solid #34D399}
+.d-alerta{background:#FFFBEB;color:#92400E;border:2px solid #F59E0B}
+.d-critico{background:#FEF2F2;color:#991B1B;border:2px solid #F87171}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px;margin-top:16px}
+.col{border-radius:16px;padding:16px;min-height:260px;border:2px solid}
+.col h2{margin:0;font-size:17px;display:flex;justify-content:space-between;align-items:center}
+.col .cnt{font-size:22px;font-variant-numeric:tabular-nums}
+.col p{font-size:12px;opacity:.75;margin:4px 0 12px}
+.col-aprobado{background:#F0FDF4;border-color:#86EFAC}.col-aprobado h2{color:#065F46}
+.col-alerta{background:#FFFBEB;border-color:#FCD34D}.col-alerta h2{color:#92400E}
+.col-critico{background:#FEF2F2;border-color:#FCA5A5}.col-critico h2{color:#991B1B}
+.stack{display:flex;flex-direction:column;gap:8px;max-height:380px;overflow-y:auto;padding-right:4px}
+.mini{background:#fff;border:1px solid var(--line);border-left:6px solid #CBD5E1;border-radius:10px;padding:9px 11px;font-size:12px;animation:pop .3s ease-out}
+@keyframes pop{from{transform:scale(.9);opacity:0}to{transform:none;opacity:1}}
+.mini b{font-size:13px}
+.mini .why{color:#64748B}
+.pill{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700}
+.pA{background:#DCFCE7;color:#166534}.pB{background:#FEF3C7;color:#92400E}.pC{background:#DBEAFE;color:#1E40AF}.pD,.pE{background:#E0E7FF;color:#3730A3}
+footer{color:#94A3B8;font-size:12px;text-align:center;margin-top:16px}
+</style></head><body><div class="wrap">
+<header>
+  <div><h1>Flujo de solicitudes → pila de decisión</h1><p>Recibe · recalcula · valida · separa en APROBADO / ALERTA / CRÍTICO — cómputo local O(1) por solicitud (sin llamadas al servidor por solicitud), datos reales de la API cargados una sola vez.</p></div>
+  <div class="controls">
+    <button id="btnPause">⏸ Pausar</button>
+    <button data-speed="1" class="spd active">1×</button><button data-speed="2" class="spd">2×</button><button data-speed="4" class="spd">4×</button>
+    <button id="btnReset">↺ Reiniciar</button>
+  </div>
+</header>
+
+<div class="stageWrap" id="stage">
+  <div class="waiting" id="waiting">
+    <div class="count" id="count">5</div>
+    <p id="waitMsg">Esperando la primera solicitud…</p>
+  </div>
+</div>
+
+<div class="cols">
+  <section class="col col-aprobado"><h2>✓ APROBADO <span class="cnt" id="cntAprobado">0</span></h2><p>Holgado en inventario y sin riesgo: posición neta &gt; PP, stock libre &gt; 0 y score &lt; 48.</p><div class="stack" id="stackAprobado"></div></section>
+  <section class="col col-alerta"><h2>⚠ ALERTA <span class="cnt" id="cntAlerta">0</span></h2><p>Bajo PP (posición neta ≤ PP) o criticidad alta: requiere seguimiento / compra próxima.</p><div class="stack" id="stackAlerta"></div></section>
+  <section class="col col-critico"><h2>✕ CRÍTICO <span class="cnt" id="cntCritico">0</span></h2><p>Sin stock libre, posición ≤ 0, sin físico o criticidad extrema (score ≥ 60).</p><div class="stack" id="stackCritico"></div></section>
+</div>
+<footer>Reglas de decisión aplicadas tras recalcular el inventario afectado · Velocidad: la decisión por solicitud no consulta la red; todo el estado vive en memoria en esta página.</footer>
+</div>
+
+<script>
+const API = "http://localhost:4000";
+let state = new Map();       // id_material -> estado vivo simulado
+let mats = [];
+let timer = null, paused = false, speed = 1, seq = 0, started = false;
+// PRNG determinista (misma secuencia en cada reinicio)
+let seed = 20261211;
+const rnd = () => { seed = (Math.imul(1664525, seed) + 1013904223) >>> 0; return seed / 4294967296; };
+const pick = (arr) => arr[Math.floor(rnd() * arr.length)];
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const nivelDe = (s) => s >= 60 ? 1 : s >= 48 ? 2 : s >= 36 ? 3 : 4;
+
+async function cargar() {
+  try {
+    const r = await fetch(API + "/api/materials");
+    const j = await r.json();
+    mats = j.materials || [];
+  } catch (e) { mats = []; }
+  if (!mats.length) { document.getElementById("waitMsg").textContent = "Sin datos: levanta la app (npm run dev) y recarga."; }
+  mats.forEach(m => state.set(m.id_material, {
+    id: m.id_material, desc: m.descripcion, clase: m.clase, unidad: m.unidad || "",
+    fisico: +m.stock_fisico || 0, reservado: +m.reservado_ot || 0, libre: +m.stock_libre || 0,
+    pend: +m.compras_pendientes || 0, pp: +m.pp_operativo || 0, sm: +m.sm_vigente || 0,
+    score: +m.score_criticidad || 0,
+  }));
+}
+
+function nextRequest() {
+  const m = pick(mats);
+  const st = state.get(m.id_material);
+  const tipos = ["Reserva OT", "Reserva OT", "Salida / despacho", "Entrada por recepción", "OC aprobada (en tránsito)"];
+  const tipo = pick(tipos);
+  let qty, efecto;
+  if (tipo === "Reserva OT") { qty = 1 + Math.floor(rnd() * Math.max(1, Math.min(9, Math.ceil(st.fisico) + 1))); st.reservado += qty; efecto = `reserva +${qty} ${st.unidad}`; }
+  else if (tipo === "Salida / despacho") { qty = 1 + Math.floor(rnd() * Math.max(1, Math.min(9, Math.ceil(st.fisico) + 1))); st.fisico = Math.max(0, st.fisico - qty); st.reservado = Math.max(0, st.reservado - qty); efecto = `despacho −${qty} ${st.unidad}`; }
+  else if (tipo === "Entrada por recepción") { qty = 1 + Math.floor(rnd() * 12); st.fisico += qty; st.pend = Math.max(0, st.pend - qty); efecto = `recepción +${qty} ${st.unidad}`; }
+  else { qty = 1 + Math.floor(rnd() * 10); st.pend += qty; efecto = `OC en tránsito +${qty} ${st.unidad}`; }
+  st.libre = st.fisico - st.reservado;
+  const posNet = st.fisico + st.pend - st.reservado;
+  const posEjer = st.fisico + st.pend;
+  // Micro-ajuste de score coherente con el motor (déficit / sin libre); el resto queda del servidor
+  let score = st.score;
+  if (posNet <= st.pp && st.pp > 0) score += 4;
+  if (st.libre <= 0) score += 3;
+  if (posNet > st.pp && st.libre > 0) score -= 1;
+  score = clamp(Math.round(score * 10) / 10, 0, 100);
+  st.score = score;
+  let decision, motivo;
+  if (st.libre <= 0 || posNet <= 0 || st.fisico <= 0 || score >= 60) {
+    decision = "CRITICO";
+    motivo = st.fisico <= 0 ? "sin stock físico" : st.libre <= 0 ? "sin stock libre (todo reservado)" : posNet <= 0 ? "posición neta ≤ 0" : `criticidad extrema (score ${score})`;
+  } else if ((st.pp > 0 && posNet <= st.pp) || score >= 48) {
+    decision = "ALERTA";
+    motivo = (st.pp > 0 && posNet <= st.pp) ? `bajo PP: neta ${posNet} ≤ PP ${st.pp}` : `criticidad alta (score ${score})`;
+  } else {
+    decision = "APROBADO";
+    motivo = `holgado: neta ${posNet} > PP ${st.pp}, libre ${st.libre} ${st.unidad}, score ${score}`;
+  }
+  return { n: ++seq, tipo, mat: st, qty, efecto, posNet, posEjer, score, nivel: nivelDe(score), decision, motivo };
+}
+
+function pill(clase) { return `<span class="pill p${clase}">${clase}</span>`; }
+
+function mostrar(req) {
+  const stage = document.getElementById("stage");
+  const m = req.mat;
+  stage.innerHTML = `
+    <div class="reqCard" id="card">
+      <div class="reqType">Solicitud #${req.n} · ${req.tipo}</div>
+      <div class="reqBig">${m.id} ${pill(m.clase)}</div>
+      <div class="reqSub">${m.desc} — ${req.efecto}</div>
+      <div class="steps"><ul>
+        <li data-s="1"><span class="dot">1</span> Solicitud recibida y aplicada al inventario en vivo</li>
+        <li data-s="2"><span class="dot">2</span> Recalculado: físico ${m.fisico} · libre ${m.libre} · posición neta ${req.posNet} vs PP ${m.pp || "—"}</li>
+        <li data-s="3"><span class="dot">3</span> Validado: score ${req.score} (nivel ${req.nivel}) · SM ${m.sm || "—"}</li>
+        <li data-s="4"><span class="dot">4</span> Decisión y separación a la pila correspondiente</li>
+      </ul></div>
+      <div><span class="decision d-${req.decision.toLowerCase()}" id="decision">${req.decision === "APROBADO" ? "✓ APROBADO" : req.decision === "ALERTA" ? "⚠ ALERTA" : "✕ CRÍTICO"} — ${req.motivo}</span></div>
+    </div>`;
+  const lis = stage.querySelectorAll(".steps li");
+  const dec = document.getElementById("decision");
+  const stepMs = 150 / speed;
+  lis.forEach((li, i) => setTimeout(() => li.classList.add("on"), 60 + i * stepMs));
+  setTimeout(() => dec.classList.add("show"), 60 + 3 * stepMs + 40);
+  return new Promise(res => setTimeout(() => {
+    const card = document.getElementById("card");
+    if (card) card.classList.add("leaving");
+    setTimeout(res, 200 / speed);
+  }, 700 / speed));
+}
+
+function apilar(req) {
+  const col = req.decision === "APROBADO" ? "Aprobado" : req.decision === "ALERTA" ? "Alerta" : "Critico";
+  const st = document.getElementById("stack" + col);
+  const div = document.createElement("div");
+  div.className = "mini";
+  div.style.borderLeftColor = col === "Aprobado" ? "#22C55E" : col === "Alerta" ? "#F59E0B" : "#EF4444";
+  div.innerHTML = `<b>#${req.n} · ${req.mat.id}</b> ${pill(req.mat.clase)} <span class="why">${req.tipo} · ${req.efecto}</span><br><span class="why">${req.motivo} · score ${req.score}</span>`;
+  st.prepend(div);
+  while (st.children.length > 40) st.lastChild.remove();
+  const cnt = document.getElementById("cnt" + col);
+  cnt.textContent = parseInt(cnt.textContent || "0", 10) + 1;
+}
+
+async function loop() {
+  if (!mats.length) return;
+  while (!paused) {
+    const req = nextRequest();
+    await mostrar(req);
+    apilar(req);
+    await new Promise(r => setTimeout(r, 650 / speed));
+  }
+}
+
+function schedule() {
+  clearTimeout(timer);
+  if (paused || !started) return;
+  timer = setTimeout(loop, 0);
+}
+
+document.getElementById("btnPause").addEventListener("click", (e) => {
+  paused = !paused;
+  e.target.textContent = paused ? "▶ Reanudar" : "⏸ Pausar";
+  if (!paused) loop();
+});
+document.querySelectorAll(".spd").forEach(b => b.addEventListener("click", () => {
+  speed = Number(b.dataset.speed);
+  document.querySelectorAll(".spd").forEach(x => x.classList.toggle("active", x === b));
+}));
+document.getElementById("btnReset").addEventListener("click", () => location.reload());
+
+(async () => {
+  await cargar();
+  let c = 5;
+  const countEl = document.getElementById("count");
+  const tick = setInterval(() => {
+    c--;
+    if (c > 0) { countEl.textContent = c; return; }
+    clearInterval(tick);
+    document.getElementById("waitMsg").textContent = "Procesando solicitudes…";
+    started = true;
+    schedule();
+  }, 1000);
+})();
+</script>
+</body></html>
