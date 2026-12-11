@@ -1,7 +1,9 @@
-# Blueprint de Render: un clic en https://render.com/deploy?repo=<url-del-repo>
-# Servicio web con el backend Python (Dockerfile en backend-py/) + datos vía
-# pestaña de carga inteligente de la app (el Excel no viaja en el repo).
+# Blueprint de Render — aplicación completa (API Python + frontend estático).
+# Uso: https://render.com/deploy?repo=https://github.com/nicolas0798t/repuestos-a-tiempo-ia
+# El Excel del reto NO viaja en el repo (confidencialidad): se sube tras el
+# primer despliegue desde la app (Bodega → Carga inteligente).
 services:
+  # --- Backend: FastAPI en Docker (backend-py/Dockerfile) ---
   - type: web
     name: repuestos-backend-py
     runtime: docker
@@ -18,3 +20,19 @@ services:
       - key: DATABASE_URL
         value: sqlite:///./backend_py.db
     plan: free
+
+  # --- Frontend: sitio estático Vite (frontend/) contra el backend anterior ---
+  - type: web
+    name: repuestos-frontend
+    runtime: static
+    repo: https://github.com/nicolas0798t/repuestos-a-tiempo-ia
+    branch: main
+    rootDir: frontend
+    buildCommand: npm install && npm run build
+    staticPublishPath: dist
+    envVars:
+      - key: VITE_API_BASE
+        fromService:
+          name: repuestos-backend-py
+          type: web
+          envVarKey: RENDER_EXTERNAL_URL
