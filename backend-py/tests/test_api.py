@@ -1,4 +1,12 @@
+import os
+from pathlib import Path
+
 import pytest
+
+# El Excel del reto no viaja en el repo: sin archivo en DATA_DIR se omiten los tests de API.
+_data_dir = Path(os.environ.get("DATA_DIR", "../data"))
+if not any(_data_dir.glob("*.xlsx")) and not any(_data_dir.glob("*.xls")):
+    pytest.skip("Sin Excel del reto en DATA_DIR (excluido del repo por confidencialidad)", allow_module_level=True)
 
 
 @pytest.fixture(autouse=True, scope="module")

@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Repuestos a Tiempo IA — Documentos y simulación</title>
+<style>
+body{margin:0;font-family:'Segoe UI',system-ui,sans-serif;background:#F4F6F9;color:#161D26}
+.wrap{max-width:900px;margin:0 auto;padding:36px 20px 60px}
+header{background:#161D26;color:#fff;border-radius:18px;padding:28px}
+header h1{margin:0 0 8px;font-size:26px} header p{margin:0;color:#B9C4D0}
+.badge{display:inline-block;background:#84BD00;color:#10200A;font-weight:700;font-size:12px;padding:4px 10px;border-radius:999px;margin-bottom:12px}
+a.card{display:block;background:#fff;border:1px solid #E2E8F0;border-radius:16px;padding:20px 22px;margin-top:16px;color:#161D26;text-decoration:none}
+a.card:hover{border-color:#00855A}
+a.card b{font-size:18px} a.card p{color:#64748B;margin:6px 0 0;font-size:14px}
+code{background:#EFF6EC;padding:1px 6px;border-radius:6px}
+</style></head><body><div class="wrap">
+<header><span class="badge">REPUESTOS A TIEMPO IA</span>
+<h1>Prototipo de optimización de inventarios de bodegas</h1>
+<p>Documentos públicos del proyecto (datos sintéticos). La aplicación completa (frontend + API) se despliega con el blueprint de Render del repo o con Docker local/on-premise — ver <code>README.md</code> y <code>render.yaml</code>.</p></header>
+
+<a class="card" href="reporte-rendimiento.html"><b>Reporte de rendimiento y algoritmo paso a paso</b><p>Funcionamiento del algoritmo, proceso de clasificación, flujo solicitud→alerta→reorden de la pila y prueba de rapidez a flujo constante.</p></a>
+
+<a class="card" href="simulacion-flujo.html"><b>Simulación en vivo — pila de ejecución</b><p>Espera 5 segundos y procesa solicitudes en grande separándolas en APROBADO (holgado), ALERTA y CRÍTICO. Requiere la API local en http://localhost:8000 para datos reales; sin API muestra el estado de espera.</p></a>
+
+<a class="card" href="../"><b>Repositorio</b><p>Código completo: frontend React, backend Node y backend Python on-premise (FastAPI + PostgreSQL + Prefect + Docker). El Excel del reto y las bases de datos no están versionados por confidencialidad del prototipo.</p></a>
+</div></body></html>

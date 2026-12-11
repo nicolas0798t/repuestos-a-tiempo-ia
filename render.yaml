@@ -1,0 +1,20 @@
+# Blueprint de Render: un clic en https://render.com/deploy?repo=<url-del-repo>
+# Servicio web con el backend Python (Dockerfile en backend-py/) + datos vía
+# pestaña de carga inteligente de la app (el Excel no viaja en el repo).
+services:
+  - type: web
+    name: repuestos-backend-py
+    runtime: docker
+    repo: https://github.com/nicolas0798t/repuestos-a-tiempo-ia
+    branch: main
+    dockerfilePath: ./backend-py/Dockerfile
+    dockerContext: ./backend-py
+    healthCheckPath: /api/health
+    envVars:
+      - key: AUTH_ENABLED
+        value: "false"
+      - key: DATA_DIR
+        value: /srv/backend-py/data
+      - key: DATABASE_URL
+        value: sqlite:///./backend_py.db
+    plan: free
