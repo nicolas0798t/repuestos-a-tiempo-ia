@@ -1,13 +1,25 @@
 ﻿const BASE = import.meta.env.VITE_API_BASE || "";
+const TOKEN_KEY = "rt_token";
+export const getToken = () => localStorage.getItem(TOKEN_KEY) || "";
+export const setToken = (t) => { if (t) localStorage.setItem(TOKEN_KEY, t); else localStorage.removeItem(TOKEN_KEY); };
+function authHeaders(extra = {}) {
+  const t = getToken();
+  return t ? { Authorization: `Bearer ${t}`, ...extra } : { ...extra };
+}
+function handle401() {
+  localStorage.removeItem(TOKEN_KEY);
+  window.dispatchEvent(new CustomEvent("rt-auth-expired"));
+}
 
 async function req(path, options = {}) {
   const res = await fetch(`${BASE}${path}`, {
-    headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+    headers: authHeaders({ "Content-Type": "application/json", ...(options.headers || {}) }),
     ...options,
   });
   const text = await res.text();
   let data;
   try { data = text ? JSON.parse(text) : null; } catch { data = { raw: text }; }
+  if (res.status === 401) handle401();
   if (!res.ok || data?.ok === false) {
     const msg = data?.error || data?.message || `HTTP ${res.status}`;
     throw new Error(msg);
@@ -16,12 +28,14 @@ async function req(path, options = {}) {
 }
 
 export const api = {
+  login: (username, password) => req("/api/auth/login", { method: "POST", body: JSON.stringify({ username, password }) }),
+  me: () => req("/api/auth/me"),
   status: () => req("/api/status"),
   loadDefault: () => req("/api/ingest/load-default", { method: "POST" }),
   previewUpload: async (file) => {
     const fd = new FormData();
     fd.append("file", file);
-    const res = await fetch(`${BASE}/api/ingest/preview`, { method: "POST", body: fd });
+    const res = await fetch(`${BASE}/api/ingest/preview`, { method: "POST", body: fd, headers: authHeaders() });
     const data = await res.json();
     if (!res.ok || data?.ok === false) throw new Error(data?.error || "Error analizando archivo");
     return data;
@@ -29,7 +43,7 @@ export const api = {
   startUploadJob: async (file) => {
     const fd = new FormData();
     fd.append("file", file);
-    const res = await fetch(`${BASE}/api/ingest/jobs`, { method: "POST", body: fd });
+    const res = await fetch(`${BASE}/api/ingest/jobs`, { method: "POST", body: fd, headers: authHeaders() });
     const data = await res.json();
     if (!res.ok || data?.ok === false) throw new Error(data?.error || "Error iniciando carga");
     return data;
@@ -42,7 +56,7 @@ export const api = {
   upload: async (file) => {
     const fd = new FormData();
     fd.append("file", file);
-    const res = await fetch(`${BASE}/api/ingest/upload`, { method: "POST", body: fd });
+    const res = await fetch(`${BASE}/api/ingest/upload`, { method: "POST", body: fd, headers: authHeaders() });
     const data = await res.json();
     if (!res.ok || data?.ok === false) throw new Error(data?.error || "Error subiendo archivo");
     return data;

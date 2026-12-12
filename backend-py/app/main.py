@@ -27,9 +27,16 @@ async def lifespan(app: FastAPI):
     db = SessionLocal()
     try:
         if db.query(User).count() == 0:
-            db.add(User(username=settings.admin_username, password_hash=hash_password(settings.admin_password), rol="admin"))
+            seed_users = [
+                (settings.admin_username, settings.admin_password, "admin"),
+                ("bodega", "bodega123", "bodega"),
+                ("mantenimiento", "mantenimiento123", "mantenimiento"),
+                ("planificador", "planificador123", "planificador"),
+            ]
+            for uname, pwd, rol in seed_users:
+                db.add(User(username=uname, password_hash=hash_password(pwd), rol=rol))
             db.commit()
-            log.info("admin_seed", username=settings.admin_username)
+            log.info("users_seed", users=[u for u, _, _ in seed_users])
     finally:
         db.close()
     try:

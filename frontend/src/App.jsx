@@ -9,7 +9,7 @@ import {
   PieChart, Pie, Cell, ResponsiveContainer, Tooltip, BarChart, Bar, XAxis, YAxis, CartesianGrid,
   Legend, LineChart, Line, ReferenceLine, ComposedChart, Area
 } from "recharts";
-import { api } from "./api";
+import { api, getToken, setToken } from "./api";
 import { fmtCOP, fmtNum, fmtPct, cls, nivelColor, claseColor } from "./utils/format";
 
 /* ----------------------------- Theme / Roles ----------------------------- */
@@ -177,6 +177,41 @@ export default function App() {
   const closeModal = () => setModal(null);
   const refreshStatus = async () => { const s = await api.status(); setStatus(s); return s; };
 
+  // Auth: si el backend exige login (401 en /api/auth/me), mostrar pantalla de acceso
+  const [authRequired, setAuthRequired] = useState(false);
+  const [currentUser, setCurrentUser] = useState(null);
+  const [loginUser, setLoginUser] = useState("");
+  const [loginPass, setLoginPass] = useState("");
+  const [loginError, setLoginError] = useState("");
+  useEffect(() => {
+    (async () => {
+      try {
+        const r = await api.me();
+        if (r.user) setCurrentUser(r.user);
+      } catch (e) {
+        if (String(e.message || "").toLowerCase().includes("token")) setAuthRequired(true);
+      }
+    })();
+    const onExpired = () => { setAuthRequired(true); setCurrentUser(null); };
+    window.addEventListener("rt-auth-expired", onExpired);
+    return () => window.removeEventListener("rt-auth-expired", onExpired);
+  }, []);
+  const doLogin = async (e) => {
+    e.preventDefault();
+    setLoginError("");
+    try {
+      const r = await api.login(loginUser.trim(), loginPass);
+      setToken(r.access_token);
+      setCurrentUser(r.user);
+      setAuthRequired(false);
+      if (r.user?.rol && ROLES[r.user.rol]) setRole(r.user.rol);
+      flash(`Sesión iniciada como ${r.user?.username} (${r.user?.rol}).`);
+      bump();
+    } catch (err) {
+      setLoginError(err.message || "Credenciales inválidas");
+    }
+  };
+
   const ctx = {
     theme, role, activeNav, setActiveNav, globalSearch, kpis, materials, dashboard, orders, plans, reservations, recs, corr, backtest,
     weights, setWeights, horizon, setHorizon, budgetMcop, setBudgetMcop, params,
@@ -198,8 +233,12 @@ export default function App() {
             <div className="card-surface p-10 text-center">
               <DatabaseIcon />
               <h2 className="text-lg font-semibold mt-3">Sin datos cargados</h2>
-              <p className="text-sm text-slate-500 mt-1">Coloca el Excel en <code>./data</code> y recarga, o usa el cargador.</p>
-              <button className="btn-primary-role mt-4" style={{background:theme.accent}} onClick={async()=>{try{const s=await api.loadDefault(); setStatus(s); bump();}catch(e){fail(e);}}}>Cargar Excel desde ./data</button>
+              <p className="text-sm text-slate-500 mt-1">Coloca el Excel en <code>./data</code> y recarga, o súbelo directamente aquí (en despliegues nuevos no hay Excel en el servidor).</p>
+              <div className="flex flex-wrap gap-2 justify-center mt-4">
+                <button className="btn-primary-role" style={{background:theme.accent}} onClick={async()=>{try{const s=await api.loadDefault(); setStatus(s); bump();}catch(e){fail(e);}}}>Cargar Excel desde ./data</button>
+                <input type="file" accept=".xlsx,.xls" className="hidden" id="nodata-file" onChange={async(e)=>{const f=e.target.files?.[0]; if(!f) return; try{ await api.upload(f); await refreshStatus(); flash("Excel cargado correctamente."); bump(); }catch(err){ fail(err); } }} />
+                <label htmlFor="nodata-file" className="btn-secondary-soft cursor-pointer inline-flex items-center"><Upload size={16}/>Subir Excel del reto</label>
+              </div>
             </div>
           )}
           {!loading && status.loaded && role === "bodega" && <BodegaView {...ctx} />}
@@ -207,6 +246,23 @@ export default function App() {
           {!loading && status.loaded && role === "planificador" && <PlanificadorView {...ctx} />}
         </main>
       </div>
+      {authRequired && (
+        <div className="fixed inset-0 z-[70] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <form onSubmit={doLogin} className="bg-white rounded-3xl shadow-2xl w-full max-w-sm p-8">
+            <div className="text-center">
+              <div className="text-2xl font-extrabold tracking-tight">eco<span style={{color:"#84BD00"}}>petrol</span></div>
+              <div className="text-sm text-slate-500 mt-1">Inventarios Inteligentes · acceso por rol</div>
+            </div>
+            <div className="space-y-3 mt-6">
+              <div><label className="label-soft">Usuario</label><input className="input-soft" value={loginUser} onChange={e=>setLoginUser(e.target.value)} placeholder="bodega / mantenimiento / planificador / admin" autoFocus /></div>
+              <div><label className="label-soft">Contraseña</label><input type="password" className="input-soft" value={loginPass} onChange={e=>setLoginPass(e.target.value)} placeholder="••••••••" /></div>
+              {loginError && <div className="text-sm text-red-600 bg-red-50 border border-red-100 rounded-xl p-3">{loginError}</div>}
+              <button type="submit" className="btn-primary-role w-full justify-center" style={{background: theme.accent}}>Ingresar</button>
+              <div className="text-[11px] text-slate-400 text-center leading-relaxed">Usuarios demo: <span className="font-semibold">bodega</span> · <span className="font-semibold">mantenimiento</span> · <span className="font-semibold">planificador</span> · <span className="font-semibold">admin</span> (claves: el rol + 123; admin: admin123). Cambiar en producción.</div>
+            </div>
+          </form>
+        </div>
+      )}
       {toast && (
         <div className="fixed top-20 right-6 z-[60] w-[360px] bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden" style={{borderLeft:`6px solid ${notifColor(toast)}`}}>
           <div className="p-4">

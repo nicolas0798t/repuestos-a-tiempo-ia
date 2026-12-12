@@ -1,9 +1,9 @@
-# Blueprint de Render — aplicación completa (API Python + frontend estático).
+# Blueprint de Render — aplicación completa (API Python + frontend estático + PostgreSQL).
 # Uso: https://render.com/deploy?repo=https://github.com/nicolas0798t/repuestos-a-tiempo-ia
 # El Excel del reto NO viaja en el repo (confidencialidad): se sube tras el
 # primer despliegue desde la app (Bodega → Carga inteligente).
 services:
-  # --- Backend: FastAPI en Docker (backend-py/Dockerfile) ---
+  # --- Backend: FastAPI en Docker (backend-py/Dockerfile) contra Render Postgres ---
   - type: web
     name: repuestos-backend-py
     runtime: docker
@@ -14,11 +14,13 @@ services:
     healthCheckPath: /api/health
     envVars:
       - key: AUTH_ENABLED
-        value: "false"
+        value: "true"
       - key: DATA_DIR
         value: /srv/backend-py/data
       - key: DATABASE_URL
-        value: sqlite:///./backend_py.db
+        fromDatabase:
+          name: repuestos-db
+          property: connectionString
     plan: free
 
   # --- Frontend: sitio estático Vite (frontend/) contra el backend anterior ---
@@ -36,3 +38,10 @@ services:
           name: repuestos-backend-py
           type: web
           envVarKey: RENDER_EXTERNAL_URL
+
+# --- Base de datos persistente (PostgreSQL administrado) ---
+databases:
+  - name: repuestos-db
+    plan: free
+    databaseName: inventarios
+    user: inventarios
